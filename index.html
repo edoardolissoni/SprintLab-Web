@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>SprintLab</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="SprintLab">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<style>
+:root{color-scheme:dark;--page:#0b0b0b;--card:#191919;--ink:#efefef;--sec:#9c9c9c;--grid:#303030;--acc:#c6f135;--s1:#338ced;--s2:#e76624;--good:#0aac23;--warn:#fbb315;--bad:#dc3c3d}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.4 -apple-system,system-ui,"Segoe UI",sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 90px);max-width:640px;margin-inline:auto}
+h1{font-size:32px;margin:8px 0 14px}h2{font-size:17px;margin:0 0 10px}p{margin:0}
+.card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px}
+.sec{color:var(--sec);font-size:13px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:0;border-radius:10px;background:var(--grid);min-height:44px;padding:8px 14px;font-weight:600}
+button:focus-visible,input:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.acc,.chip[aria-pressed=true]{background:var(--acc);color:#0b0b0b}
+.go{width:100%;font-size:22px;font-weight:800;min-height:68px;border-radius:34px}
+.link{background:none;color:var(--acc);padding:8px 0}.danger{color:#ff8483}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.chip{padding:8px 4px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+input[type=range]{flex:1;accent-color:var(--acc);height:44px}
+input[type=text],textarea{width:100%;background:var(--grid);border:0;border-radius:10px;padding:10px;font-size:16px}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc)}
+.step{display:flex;align-items:center;gap:8px}.step button{width:44px;padding:0;font-size:20px}
+nav{position:fixed;inset:auto 0 0;display:flex;background:#141414;border-top:1px solid var(--grid);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px)}
+nav button{flex:1;background:none;color:var(--sec);font-size:14px;padding:4px}nav button[aria-current=page]{color:var(--acc)}
+.note{display:flex;gap:8px;font-size:14px;padding:3px 0}.note::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;margin-top:5px;background:var(--c,var(--sec))}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}.tile{background:var(--card);border-radius:12px;padding:12px}.tile b{font-size:22px;font-weight:600}
+.hero{text-align:center;padding:10px 0 18px}.hero b{font-size:60px;line-height:1.1;display:block}
+.run{display:flex;justify-content:space-between;width:100%;text-align:left;background:var(--card);border-radius:12px;padding:12px 14px;margin-bottom:8px;font-weight:400}.run b{font-size:18px}
+svg{display:block;width:100%;height:200px;touch-action:pan-y}svg text{fill:var(--sec);font-size:12px}
+.key{display:flex;gap:16px;font-size:13px;color:var(--sec)}.key i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:6px 2px;border-top:1px solid var(--grid)}th{color:var(--sec);font-weight:400;border:0}td:first-child,th:first-child{text-align:left}
+#live{position:fixed;inset:0;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;z-index:9;touch-action:none;user-select:none;-webkit-user-select:none}
+#live.on{display:flex}#live.set{background:#3a2600}#live.running{background:#0b3a14}
+#big{font-size:min(26vw,130px);font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}#big.word{font-size:min(15vw,80px)}
+#cap{font-size:19px;color:#cfcfcf;margin-top:12px;max-width:32ch}
+#hold{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 28px);left:24px;right:24px;height:64px;border-radius:16px;background:linear-gradient(90deg,var(--bad) var(--p,0%),#2a2a2a var(--p,0%));display:flex;align-items:center;justify-content:center;font-weight:600}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="view"></main>
+<nav aria-label="Sezioni"><button data-tab="run">Corri</button><button data-tab="hist">Storico</button><button data-tab="prog">Progressi</button><button data-tab="set">Impostazioni</button></nav>
+<div id="live" role="status"><div id="big"></div><div id="cap"></div><div id="hold" role="button" tabindex="0">Tieni premuto 1,5 s per fermare</div></div>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
