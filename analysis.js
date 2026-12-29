@@ -51,10 +51,18 @@ const prob = (P, f) => P.reduce((a, p) => a + (f(p) ? p.w : 0), 0);
 function judge(P, f, lo, hi) { const l = prob(P, p => f(p) < lo), h = prob(P, p => f(p) > hi); return l > .8 ? 'low' : h > .8 ? 'high' : 1 - l - h > .6 ? 'ok' : 'unsure'; }
 
 /** ch: v = % velocità massima, a = % spinta iniziale, e = % di calo in meno, r = secondi di reazione in meno */
-function change(p, ch) { const v = 1 + (ch.v || 0) / 100, a = 1 + (ch.a || 0) / 100, q = { ...p, A: p.A * v, t1: p.t1 * v / a, t2: p.t2 / Math.max(.02, 1 - (ch.e || 0) / 100), t0: p.t0 - Math.min(ch.r || 0, Math.max(0, p.t0 - .1)) }; return q; }
+// ogni voce cambia proprio della quantità chiesta: la punta della curva e il calo vengono ricalibrati
+const crest = p => p.A * shape(peak(p), p.t1, p.t2);
+function change(p, ch) {
+  const v = 1 + (ch.v || 0) / 100, a = 1 + (ch.a || 0) / 100, e = Math.min(.98, (ch.e || 0) / 100), t0 = p.t0 - (ch.r || 0), c0 = crest(p);
+  const make = m => { const q = { ...p, t2: p.t2 * m, t0 }; let k = v; for (let i = 0; i < 4; i++) { q.A = p.A * k; q.t1 = p.t1 * k / a; k *= v * c0 / crest(q); } return q; };
+  let q = v === 1 && a === 1 ? { ...p, t0 } : make(1); if (!e) return q;
+  const loss = q => { q.T = timeAt(q.A, q.t1, q.t2, p.dist) + q.t0; return M.loss(q); }, want = loss(q) * (1 - e); if (want < 1e-6) return q;
+  let lo = 1, hi = 1 / (1 - e); for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (loss(make(m)) > want) lo = m; else hi = m; } return make((lo + hi) / 2);
+}
 const base = P => P.base || (P.base = P.map(p => timeAt(p.A, p.t1, p.t2, P.d) + p.t0));
 /** variazione di tempo (negativa = più veloce): l'errore della misura si elide, resta quello del profilo */
-function simulate(P, ch) { const b = base(P), Q = P.map((p, i) => { const q = change(p, ch); q.T = timeAt(q.A, q.t1, q.t2, P.d) + q.t0; q.dt = q.T - b[i]; return q; }); Q.d = P.d; return { Q, dt: stat(Q, q => q.dt) }; }
+function simulate(P, ch) { if (ch.r) ch = { ...ch, r: Math.min(ch.r, Math.max(0, stat(P, p => p.t0).m - .1)) }; const b = base(P), Q = P.map((p, i) => { const q = change({ ...p, dist: P.d }, ch); q.T = timeAt(q.A, q.t1, q.t2, P.d) + q.t0; q.dt = q.T - b[i]; return q; }); Q.d = P.d; return { Q, dt: stat(Q, q => q.dt) }; }
 /** quanto deve migliorare una sola voce per guadagnare "gain" secondi; null se non basta */
 function need(P, key, gain, max) { if (gain <= 0) return 0; if (-simulate(P, { [key]: max }).dt.m < gain) return null; let a = 0, b = max; for (let i = 0; i < 18; i++) { const c = (a + b) / 2; if (-simulate(P, { [key]: c }).dt.m < gain) a = c; else b = c; } return b; }
 const lossRef = d => d <= 60 ? [0, 3] : d <= 120 ? [0, 3 + (d - 60) * .125] : d <= 200 ? [2, 10 + (d - 120) * .1] : [6, 18 + (d - 200) * .06];

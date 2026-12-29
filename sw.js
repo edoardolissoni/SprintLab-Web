@@ -1,5 +1,5 @@
 // Rete prima, copia salvata se manca il segnale: l'app si apre anche offline.
-const CACHE = 'sprintlab-6', FILES = ['./', 'index.html', 'traguardo.html', 'finish.js', 'app.js', 'core.js', 'analysis.js', 'info.js', 'manifest.webmanifest', 'icon.png'];
+const CACHE = 'sprintlab-7', FILES = ['./', 'index.html', 'traguardo.html', 'finish.js', 'app.js', 'core.js', 'analysis.js', 'info.js', 'manifest.webmanifest', 'icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
