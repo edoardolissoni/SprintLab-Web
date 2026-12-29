@@ -55,6 +55,11 @@ table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:ta
 .full{position:fixed;inset:0;z-index:20;background:#000;color:#fff;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 20px);text-align:center;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .full .clock{flex:1;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:min(21vw,130px);font-variant-numeric:tabular-nums;border-radius:20px;margin:14px 0}.full .clock.on{background:#fff;color:#000}.full button{width:100%;margin-top:10px;min-height:52px}
 .track{height:12px;border-radius:6px;background:#303030;overflow:hidden}.track i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left;transform:scaleX(0)}
+.inf{width:44px;height:44px;min-height:44px;margin:-12px -10px -12px 0;padding:0;background:none;display:inline-grid;place-items:center;flex:none;vertical-align:middle}.inf::before{content:"i";display:grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--acc);color:var(--acc);font:700 13px/1 Georgia,serif}
+.gr{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;margin:8px 0 4px}.gr i{height:8px;border-radius:2px;background:var(--grid)}.gr i.w{background:#6f8420}.gr i.x{background:var(--acc)}
+.pf{padding:10px 0;border-top:1px solid var(--grid)}.pf:first-of-type{border:0}.pf .top,.met .top{display:flex;justify-content:space-between;gap:10px;align-items:center}.pf .top b{font-size:15px;text-align:right}
+.tile .inf{float:right;margin:-12px -12px -8px 0}
+.sheet{position:fixed;inset:0;z-index:30;background:#000a;display:flex;align-items:flex-end;justify-content:center}.sheet>div{background:var(--card);border-radius:20px 20px 0 0;padding:20px 20px calc(env(safe-area-inset-bottom) + 20px);max-height:86vh;overflow:auto;width:100%;max-width:640px;overscroll-behavior:contain}.sheet h2{font-size:22px}.sheet h3{font-size:14px;color:var(--acc);margin:16px 0 2px}
 .mini{font-size:44px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums;color:var(--acc);margin:6px 0}
 [hidden]{display:none!important}
 </style>
@@ -66,6 +71,7 @@ table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:ta
 <script src="core.js"></script>
 <script src="finish.js"></script>
 <script src="analysis.js"></script>
+<script src="info.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
