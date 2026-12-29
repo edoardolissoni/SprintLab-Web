@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>SprintLab traguardo</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b0b0b">
+<link rel="icon" href="icon.png">
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:900px;background:#0b0b0b;color:#efefef;font:16px/1.4 -apple-system,system-ui,"Segoe UI",sans-serif;padding:12px 16px 40px}
+h1{font-size:24px;margin:4px 0 10px}p,ol{margin:0 0 12px}ol{padding-left:22px}
+button{border:0;border-radius:30px;background:#c6f135;color:#0b0b0b;font:800 20px/1 inherit;font-family:inherit;min-height:60px;width:100%}
+#cam{position:relative;background:#000;border-radius:12px;overflow:hidden;display:none}#cam video{display:block;width:100%;max-height:70vh;object-fit:fill}
+#line{position:absolute;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:#c6f135}
+#st{font-size:18px;font-weight:700;padding:12px;border-radius:12px;background:#3a2600;margin:12px 0}#st.ok{background:#0b3a14}#st.bad{background:#4a1212}
+.p{display:flex;align-items:center;background:#191919;border-radius:12px;margin-bottom:8px;overflow:hidden}.p img{width:128px;display:block;margin-right:14px}.p b{font-size:34px;font-variant-numeric:tabular-nums}.p.slow{opacity:.55}.s{color:#9c9c9c;font-size:13px}
+</style>
+</head>
+<body>
+<h1>Telefono al traguardo</h1>
+<div id="intro">
+<ol><li>Metti il blocco automatico dello schermo su <b>Mai</b>.</li><li>Tocca il pulsante e consenti la fotocamera.</li><li>Appoggia il telefono <b>in orizzontale</b>, fermo, di lato alla pista a 3–4 m, con la riga verde sulla linea d'arrivo.</li></ol>
+<button id="go">Accendi la fotocamera</button></div>
+<div id="st" style="display:none"></div>
+<div id="cam"><video id="v" playsinline muted autoplay></video><div id="line"></div></div>
+<p class="s" id="info" style="margin-top:8px"></p>
+<div id="list"></div>
+<script src="finish.js"></script>
+<script>
+'use strict';
+{
+const $ = function (i) { return document.getElementById(i); }, v = $('v'), W = 160;
+const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true }), ph = document.createElement('canvas'), px = ph.getContext('2d');
+let H = 90, tracker = null, luma = null, clock = Finish.Clock(), S = [], sync = null, frames = [], n = 0;
+function state(cls, text) { const s = $('st'); s.style.display = ''; s.className = cls; s.textContent = text; }
+const fmt = function (x) { return x.toFixed(2).replace('.', ','); };
+const WAIT = 'Da sincronizzare: sull\'iPhone tocca «Sincronizza» e tieni il suo schermo davanti a questa fotocamera.';
+function frame(t) {
+  if (!v.videoWidth) return;
+  const h = Math.max(40, Math.round(W * v.videoHeight / v.videoWidth));
+  if (!tracker || h !== H) { H = h; cv.width = W; cv.height = H; ph.width = 320; ph.height = 2 * H; luma = new Float32Array(W * H); tracker = Finish.Tracker(W, H); }
+  cx.drawImage(v, 0, 0, W, H); const d = cx.getImageData(0, 0, W, H).data; let c = 0, k = 0;
+  for (let i = 0; i < luma.length; i++) { const y = .3 * d[4 * i] + .59 * d[4 * i + 1] + .11 * d[4 * i + 2]; luma[i] = y; const X = i % W, Y = i / W | 0; if (X > W * .35 && X < W * .65 && Y > H * .35 && Y < H * .65) { c += y; k++; } }
+  S.push({ t: t, y: c / k }); while (S.length && S[0].t < t - 8.5) S.shift();
+  frames.push(t); while (frames[0] < t - 2) frames.shift();
+  if (++n % 10 === 0) {
+    const m = Finish.matchFlash(S);
+    if (m && (!sync || Math.abs(m.offset - sync.offset) > .1)) { sync = { offset: m.offset, p: performance.now(), d: Date.now() }; S = []; $('list').innerHTML = ''; state('ok', 'Sincronizzato ✓ Ora punta la riga verde sull\'arrivo.'); }
+    const fps = (frames.length - 1) / 2; $('info').textContent = Math.round(fps) + ' immagini al secondo' + (fps < 24 && frames[0] < t - 1.8 ? ': poche, serve più luce' : '');
+  }
+  if (sync && n % 10 === 5) valid();
+  const hit = tracker.push(t, luma); if (hit && sync && valid()) add(hit);
+}
+function valid() { // se il telefono ha dormito, l'orologio può essersi fermato
+  if (Math.abs((Date.now() - sync.d) - (performance.now() - sync.p)) < 40) { sync.p = performance.now(); sync.d = Date.now(); return true; }
+  sync = null; state('bad', 'Il telefono è andato in pausa: sincronizza di nuovo.'); return false;
+}
+function add(hit) {
+  px.drawImage(v, 0, 0, ph.width, ph.height); px.fillStyle = '#c6f135'; px.fillRect(ph.width / 2 - 1, 0, 2, ph.height);
+  const e = document.createElement('div'), im = document.createElement('img'), tx = document.createElement('div'), b = document.createElement('b'), s = document.createElement('div');
+  e.className = hit.speed < .7 ? 'p slow' : 'p'; im.src = ph.toDataURL('image/jpeg', .7); im.alt = 'Foto del passaggio'; b.textContent = fmt(hit.t - sync.offset); s.className = 's'; s.textContent = (hit.speed < .7 ? 'passaggio lento' : 'di corsa') + ', ore ' + new Date().toLocaleTimeString('it-IT');
+  tx.appendChild(b); tx.appendChild(s); e.appendChild(im); e.appendChild(tx); const l = $('list'); l.insertBefore(e, l.firstChild); while (l.children.length > 30) l.removeChild(l.lastChild);
+}
+function loop() {
+  if (v.requestVideoFrameCallback) { const cb = function (now, m) { v.requestVideoFrameCallback(cb); frame(clock(m.mediaTime, performance.now() / 1000)); }; v.requestVideoFrameCallback(cb); }
+  else { let last = -1; const cb = function () { requestAnimationFrame(cb); if (v.currentTime !== last) { last = v.currentTime; frame(clock(last, performance.now() / 1000)); } }; cb(); }
+}
+$('go').onclick = function () {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return state('bad', 'Questo browser non può usare la fotocamera. Su iPhone apri la pagina con Safari; su Android con Chrome.');
+  navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 60 } } }).then(function (s) {
+    v.srcObject = s; $('intro').style.display = 'none'; $('cam').style.display = 'block'; state('', WAIT);
+    s.getVideoTracks()[0].onended = function () { state('bad', 'La fotocamera si è spenta: ricarica la pagina.'); };
+    return v.play().then(function () { loop(); if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {}); });
+  }).catch(function (e) { state('bad', e.name === 'NotAllowedError' ? 'Fotocamera non consentita: abilitala nelle impostazioni del browser e ricarica.' : 'Fotocamera non disponibile: ' + e.message); });
+};
+document.addEventListener('visibilitychange', function () { if (!document.hidden && sync) { valid(); if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {}); } });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+}
+</script>
+</body>
+</html>

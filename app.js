@@ -12,8 +12,9 @@ const pref = { dist: 60, delay: 20, min: 3, max: 10, reps: 1, rec: 3, official: 
 let runs = load('sl.runs', []);
 const setPref = (k, v) => { pref[k] = v; save('sl.pref', pref); };
 const saveRuns = () => save('sl.runs', runs);
-const timeOf = r => r.official || r.T;
-const best = (d, not) => runs.filter(r => r.d === d && !r.demo && !r.falseStart && r.id !== not).sort((a, b) => timeOf(a) - timeOf(b))[0];
+const timeOf = r => r.official || r.T, toEnter = r => r.gunCode != null && !r.official; // toEnter: manca il numero letto al traguardo
+const weak = r => !r.demo && (!r.hAcc || r.hAcc > 10 || r.fixes < 4); // GPS troppo debole per un tempo credibile
+const best = (d, not) => runs.filter(r => r.d === d && !r.demo && (r.official || !weak(r)) && !r.falseStart && r.id !== not).sort((a, b) => timeOf(a) - timeOf(b))[0];
 const calibration = () => { const k = runs.map(r => r.k).filter(Boolean).sort((a, b) => a - b); return k.length ? Math.min(1.07, Math.max(.93, k[k.length >> 1])) : 1; };
 
 // ---------- sensori: tutti i tempi in secondi di performance.now() ----------
@@ -68,7 +69,28 @@ const shots = new Set();
 function fire(at) { const s = ctx.createBufferSource(); s.buffer = gunBuf; s.connect(ctx.destination); s.start(at); shots.add(s); s.onended = () => shots.delete(s); }
 function beep() { const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime; o.frequency.value = 880; g.gain.setValueAtTime(.6, t); g.gain.setTargetAtTime(0, t + .1, .01); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + .2); }
 function say(text) { try { const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.volume = 1; speechSynthesis.speak(u); } catch {} }
-async function keepAwake() { try { wake = await navigator.wakeLock.request('screen'); return true; } catch { return false; } }
+async function keepAwake() { if (wake && !wake.released) return true; try { wake = await navigator.wakeLock.request('screen'); return true; } catch { return false; } }
+
+// orologio audio rispetto a performance.now(): currentTime avanza a blocchi, tengo il massimo
+async function audioOffset() { let m = -Infinity; for (let i = 0; i < 15; i++) { m = Math.max(m, ctx.currentTime - now()); await sleep(5); } return m; }
+
+// ---------- telefono al traguardo: sincronizzazione con i lampi dello schermo ----------
+let sync = null; // istante (performance) del primo lampo
+let tick0 = [Date.now(), performance.now()];
+function awakeCheck() { const a = [Date.now(), performance.now()], jump = Math.abs((a[0] - tick0[0]) - (a[1] - tick0[1])); tick0 = a; if (sync !== null && jump > 40) { sync = null; if (tab === 'run' && !busy()) go('run'); } }
+setInterval(awakeCheck, 1000);
+async function flash() {
+  if (busy()) return; const mine = ++token; phase = 'sync'; sync = null; await keepAwake();
+  const el = document.createElement('div'); el.style.cssText = 'position:fixed;inset:0;z-index:20;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;font-size:24px;padding:24px'; document.body.append(el);
+  const raf = () => new Promise(r => requestAnimationFrame(r)); let ok = true;
+  for (let n = 5; n > 0 && ok; n--) { el.textContent = 'Luminosità al massimo. Tieni questo schermo a 10–20 cm dalla fotocamera al traguardo, fermo. ' + n; await sleep(1000); ok = mine === token; }
+  el.textContent = ''; if (ok) await sleep(700);
+  const t0 = now() + .1, d = []; let k = 0;
+  while (ok && k < Finish.SEQ.length) { const t = await raf() / 1000; ok = mine === token; if (t >= t0 + Finish.SEQ[k]) { el.style.background = k % 2 ? '#000' : '#fff'; d.push(t - Finish.SEQ[k]); k++; } }
+  if (ok) await sleep(900); el.remove(); if (mine !== token) return;
+  sync = d.reduce((a, b) => a + b) / d.length + .025; // + ritardo medio con cui lo schermo mostra il fotogramma
+  tick0 = [Date.now(), performance.now()]; phase = 'idle'; go('run');
+}
 
 // ---------- sequenza ----------
 let token = 0, phase = 'idle', stopAsked = false, lastId = null;
@@ -78,7 +100,7 @@ function show(p, big, cap, hold = 'Tieni premuto 1,5 s per annullare') {
 }
 function finish(msg) { // chiude la prova; msg = errore da mostrare
   token++; S.on = false; for (const s of shots) { try { s.stop(); } catch {} } shots.clear();
-  try { speechSynthesis.cancel(); } catch {} wake?.release().catch(() => {}); wake = null;
+  try { speechSynthesis.cancel(); } catch {} if (sync === null) { wake?.release().catch(() => {}); wake = null; }
   phase = msg ? 'error' : 'idle';
   if (msg) show('error', '!', msg, 'Tieni premuto per chiudere'); else live.className = '';
 }
@@ -88,7 +110,7 @@ async function start() {
   const mine = ++token; phase = 'starting'; stopAsked = false; lastId = null;
   const perm = askMotion(), aud = audio(); say(' '); // sbloccano sensori, audio e voce con questo tocco
   const okM = await perm; await aud; const awake = await keepAwake(); startGps();
-  if (S.err && S.acc < 0) return finish(S.err);
+  if (S.err && S.acc < 0 && sync === null) return finish(S.err); // con la fotocamera il GPS non è indispensabile
   S.imu = []; S.gps = []; S.on = true;
   const check = () => { if (mine !== token) throw new Stopped(); };
   const wait = async s => { const e = now() + s; while (now() < e) { check(); await sleep(Math.min(20, Math.max(1, (e - now()) * 1000))); } check(); };
@@ -106,9 +128,9 @@ async function start() {
       show('set', c2.toUpperCase(), 'Fermo, aspetta lo sparo'); say(c2);
       const delta = .9 + pref.min + Math.random() * Math.max(0, pref.max - pref.min);
       if (ctx.state !== 'running') await ctx.resume();
-      const at = ctx.currentTime + delta, lat = ctx.outputLatency || ctx.baseLatency || 0, gunT = now() + delta + lat; fire(at);
+      const lat = ctx.outputLatency || ctx.baseLatency || 0, off = await audioOffset(), at = ctx.currentTime + delta, gunT = at - off + lat; fire(at); awakeCheck(); const gunCode = sync === null ? null : +(gunT - sync).toFixed(3);
       await wait(gunT - now());
-      const dist = pref.dist, date = Date.now(), limit = Math.max(20, dist / 2.5 + 10); let arrived = null; stopAsked = false;
+      const dist = pref.dist, date = Date.now(), limit = gunCode === null ? Math.max(20, dist / 2.5 + 10) : Math.max(15, dist / 4 + 6); let arrived = null; stopAsked = false;
       for (;;) {
         check(); const el = now() - gunT, g = S.gps.filter(p => p.t >= gunT && p.speed >= 0); let d = 0; for (let i = 1; i < g.length; i++) d += (g[i].speed + g[i - 1].speed) / 2 * (g[i].t - g[i - 1].t);
         show('running', num(el, 1), `${dist} m`, 'Tieni premuto 1,5 s per fermare');
@@ -116,11 +138,12 @@ async function start() {
         if ((arrived !== null && el > arrived + 3) || stopAsked || el > limit) break; await sleep(60);
       }
       show('calc', '…', 'Analizzo la corsa', ''); await sleep(60); check();
-      const run = result(S.imu, S.gps, gunT, dist, date);
+      let run = result(S.imu, S.gps, gunT, dist, date); if (!run && gunCode !== null) run = { id: date + '-' + Math.random().toString(36).slice(2, 7), date, d: dist, T: null }; if (run && gunCode !== null) run.gunCode = gunCode;
       if (!run) return finish(S.gps.filter(p => p.t > gunT && p.speed >= 0).length < 3 ? 'Il GPS non ha dato abbastanza dati. Riprova all\'aperto, con il segnale verde.' : `La corsa risulta più corta di ${dist} m: non posso calcolare il tempo.`);
-      const old = best(dist); runs.unshift(run); lastId = run.id; const stored = saveRuns();
-      if (pref.voice) say(`${run.falseStart ? 'Falsa partenza. ' : ''}${dist} metri in ${num(run.T)} secondi.${!run.falseStart && old && run.T < timeOf(old) ? ' Nuovo record personale!' : ''} Velocità massima ${num(run.vmax * 3.6, 1)} chilometri orari.`);
-      show('result', num(run.T), `secondi, ± ${num(run.sd)}. Massima ${num(run.vmax * 3.6, 1)} km/h${stored ? '' : '. Memoria piena: elimina qualche corsa.'}`, 'Tieni premuto per chiudere'); await wait(8);
+      const old = weak(run) ? null : best(dist), bad = weak(run); runs.unshift(run); lastId = run.id; const stored = saveRuns();
+      if (gunCode !== null) { if (pref.voice) say('Corsa finita. Leggi il numero sul telefono al traguardo.'); show('result', 'FATTO', 'Leggi il numero sul telefono al traguardo e scrivilo nella corsa.' + (stored ? '' : ' Memoria piena: elimina qualche corsa.'), 'Tieni premuto per chiudere'); await wait(8); S.imu = []; S.gps = []; continue; }
+      if (pref.voice && bad) say('Segnale GPS troppo debole. Il tempo non è affidabile.'); else if (pref.voice) say(`${run.falseStart ? 'Falsa partenza. ' : ''}${dist} metri in ${num(run.T)} secondi.${!run.falseStart && old && run.T < timeOf(old) ? ' Nuovo record personale!' : ''} Velocità massima ${num(run.vmax * 3.6, 1)} chilometri orari.`);
+      show('result', num(run.T), `secondi, ${bad ? 'NON AFFIDABILE: GPS troppo debole' : '± ' + num(run.sd)}. Massima ${num(run.vmax * 3.6, 1)} km/h${stored ? '' : '. Memoria piena: elimina qualche corsa.'}`, 'Tieni premuto per chiudere'); await wait(8);
       S.imu = []; S.gps = [];
     }
     const id = lastId; finish(); go('detail', id);
@@ -184,29 +207,31 @@ function status() {
   el.innerHTML = `<div class="note" style="--c:var(--${c})">${esc(t)}</div>` + (!navigator.wakeLock ? '<div class="note" style="--c:var(--warn)">Questo iPhone non può tenere acceso lo schermo da solo: imposta Blocco automatico su Mai mentre corri.</div>' : '') + '<div class="note">Volume al massimo, niente cuffie Bluetooth.</div>';
 }
 const DIST = [20, 30, 40, 50, 60, 80, 100, 110, 120, 150, 200, 300, 400];
+const camCard = () => '<div class="card"><h2>Traguardo con fotocamera</h2>' + (sync !== null ? '<div class="note" style="--c:var(--good)">Sincronizzato. Tieni SprintLab aperta e lo schermo acceso fino alla corsa.</div>' : '<p class="sec">Il modo più preciso: un secondo telefono al traguardo vede quando passi. In pista non serve internet.</p>') + '<button class="link" data-act="sync">' + (sync !== null ? 'Sincronizza di nuovo' : 'Sincronizza') + '</button> &nbsp; <button class="link" data-act="cam">Come si fa</button><div id="camhow" hidden><p>1. Sull\'altro telefono apri <b>' + esc(location.host + location.pathname.replace(/index\.html$/, '')) + 'traguardo.html</b> quando hai internet, poi lascia la pagina aperta.<br>2. In pista accendi lì la fotocamera e sistemalo di lato all\'arrivo, a 3–4 m, in orizzontale.<br>3. Tocca Sincronizza e tieni l\'iPhone davanti alla sua fotocamera finché scrive «Sincronizzato».<br>4. Vai alla partenza e premi AVVIA.<br>5. Dopo la corsa copia qui il numero accanto alla tua foto.</p></div></div>';
 const pages = {
   run: () => `<h1>SprintLab</h1><div class="card" id="status"></div>
 <div class="card"><h2>Distanza</h2><div class="chips">${DIST.map(d => `<button class="chip" data-dist="${d}" aria-pressed="${pref.dist === d}">${d} m</button>`).join('')}<button class="chip" data-dist="x" aria-pressed="${!DIST.includes(pref.dist)}">${DIST.includes(pref.dist) ? 'Altro' : pref.dist + ' m'}</button></div><div id="custom" class="row" hidden><input type="text" id="cd" inputmode="numeric" placeholder="Metri, da 10 a 400" aria-label="Distanza in metri"><button data-act="cd">OK</button></div></div>
 <div class="card"><h2>Tempo per prepararti</h2><div class="row"><input type="range" id="delay" min="5" max="60" step="5" value="${pref.delay}" aria-label="Secondi per prepararti"><b id="dl">${pref.delay} s</b></div></div>
 <div class="card"><h2>Serie</h2>${stepper('reps', `Prove: ${pref.reps}`)}${pref.reps > 1 ? stepper('rec', `Recupero: ${num(pref.rec, 1)} min`) : ''}</div>
-<button class="acc go" data-act="start">AVVIA</button><p class="sec" style="text-align:center;margin-top:8px">Sparo casuale fra ${pref.min} e ${pref.max} s dopo il secondo comando</p>`,
-  hist: () => `<h1>Storico</h1>${runs.length ? runs.map(r => `<button class="run" data-open="${esc(r.id)}"><span><b>${r.d} m</b> ${best(r.d)?.id === r.id ? '★ record' : ''}${r.falseStart ? ' falsa partenza' : ''}${r.demo ? ' <span class="sec">simulata</span>' : ''}<br><span class="sec">${when(r.date)}</span></span><span style="text-align:right"><b>${num(timeOf(r))} s</b><br><span class="sec">max ${num(spd(r.vmax), 1)} ${unit()}</span></span></button>`).join('') : '<div class="card"><p>Ancora nessuna corsa.</p><button class="link" data-act="demo">Crea una corsa simulata</button></div>'}`,
+${camCard()}<button class="acc go" data-act="start">AVVIA</button><p class="sec" style="text-align:center;margin-top:8px">Sparo casuale fra ${pref.min} e ${pref.max} s dopo il secondo comando</p>`,
+  hist: () => `<h1>Storico</h1>${runs.length ? runs.map(r => `<button class="run" data-open="${esc(r.id)}"><span><b>${r.d} m</b> ${best(r.d)?.id === r.id ? '★ record' : ''}${r.falseStart ? ' falsa partenza' : ''}${r.demo ? ' <span class="sec">simulata</span>' : ''}<br><span class="sec">${when(r.date)}</span></span><span style="text-align:right"><b>${toEnter(r) ? 'Da inserire' : num(timeOf(r)) + ' s'}</b><br><span class="sec">${r.official ? (r.cam ? 'traguardo' : 'ufficiale') : weak(r) ? 'GPS non affidabile' : 'max ' + num(spd(r.vmax), 1) + ' ' + unit()}</span></span></button>`).join('') : '<div class="card"><p>Ancora nessuna corsa.</p><button class="link" data-act="demo">Crea una corsa simulata</button></div>'}`,
   prog: () => {
     const ds = [...new Set(runs.map(r => r.d))].sort((a, b) => a - b); if (!ds.length) return '<h1>Progressi</h1><div class="card">Qui vedrai come migliori, distanza per distanza.</div>';
-    const d = ds.includes(pref.pd) ? pref.pd : runs[0].d; let l = runs.filter(r => r.d === d && !r.falseStart); const real = l.filter(r => !r.demo); if (real.length) l = real; l = [...l].reverse(); const m = l.length ? Math.min(...l.map(timeOf)) : null;
-    return `<h1>Progressi</h1><div class="chips" style="margin-bottom:12px">${ds.map(x => `<button class="chip" data-pd="${x}" aria-pressed="${x === d}">${x} m</button>`).join('')}</div>${m ? `<div class="tiles">${tile('Miglior tempo', num(m), 's')}${tile('Media ultime ' + Math.min(5, l.length), num(l.slice(-5).reduce((a, r) => a + timeOf(r), 0) / Math.min(5, l.length)), 's')}</div>` : ''}${l.length > 1 ? chart('Tempo', 'corsa', 's', l.map((r, i) => [i + 1, timeOf(r)]), { zero: false, dots: true, xd: 0, d: 2 }) + chart('Velocità massima', 'corsa', unit(), l.map((r, i) => [i + 1, spd(r.vmax)]), { zero: false, dots: true, xd: 0 }) : '<div class="card">Servono almeno due corse per il grafico.</div>'}`;
+    const d = ds.includes(pref.pd) ? pref.pd : runs[0].d; let l = runs.filter(r => r.d === d && !r.falseStart && (r.official || !weak(r))); const real = l.filter(r => !r.demo); if (real.length) l = real; l = [...l].reverse(); const m = l.length ? Math.min(...l.map(timeOf)) : null;
+    return `<h1>Progressi</h1><div class="chips" style="margin-bottom:12px">${ds.map(x => `<button class="chip" data-pd="${x}" aria-pressed="${x === d}">${x} m</button>`).join('')}</div>${m ? `<div class="tiles">${tile('Miglior tempo', num(m), 's')}${tile('Media ultime ' + Math.min(5, l.length), num(l.slice(-5).reduce((a, r) => a + timeOf(r), 0) / Math.min(5, l.length)), 's')}</div>` : ''}${l.length > 1 ? chart('Tempo', 'corsa', 's', l.map((r, i) => [i + 1, timeOf(r)]), { zero: false, dots: true, xd: 0, d: 2 }) + ((l = l.filter(r => r.vmax && !weak(r))).length > 1 ? chart('Velocità massima', 'corsa', unit(), l.map((r, i) => [i + 1, spd(r.vmax)]), { zero: false, dots: true, xd: 0 }) : '') : '<div class="card">Servono almeno due corse per il grafico.</div>'}`;
   },
   detail: () => {
-    const r = runs.find(q => q.id === detail); if (!r) return pages.hist(); const b = r.demo ? null : best(r.d, r.id), T = timeOf(r), t30 = r.d > 30 ? lerp(r, 1, 0, 30) : null, xi = byDist ? 1 : 0;
+    const r = runs.find(q => q.id === detail); if (!r) return pages.hist(); const b = r.demo ? null : best(r.d, r.id), T = timeOf(r), t30 = r.curve && r.d > 30 ? lerp(r, 1, 0, 30) : null, xi = byDist ? 1 : 0;
     const ser = (q, f) => { const o = []; for (const p of q.curve) if (p[1] <= q.d && !(o.length && p[xi] <= o[o.length - 1][0])) o.push([p[xi], f(p)]); return o; };
-    let fly = null; if (r.d >= 60) for (let f = 10; f <= r.d - 30; f += 5) { const x = lerp(r, 1, 0, f), y = lerp(r, 1, 0, f + 30); if (x && y && (!fly || y - x < fly[1])) fly = [f, y - x]; }
-    return `<button class="link" data-tab="hist">‹ Storico</button><div class="hero"><span class="sec">${r.d} m · ${when(r.date)}</span><b>${num(T)} s</b><span class="sec">${r.official ? 'tempo ufficiale' : '± ' + num(r.sd) + ' s'}</span>${r.demo ? `<br>Corsa simulata, tempo vero ${num(r.truth)} s` : ''}${r.falseStart ? '<br>⚑ Falsa partenza' : b ? `<br>${T < timeOf(b) ? '★ Record: ' + num(timeOf(b) - T) + ' s meglio' : '+' + num(T - timeOf(b)) + ' s dal migliore'}` : ''}</div>
+    const cam = r.gunCode == null ? '' : `<div class="card"><h2>Numero al traguardo</h2><p class="sec">Copia il numero accanto alla tua foto: sarà circa fra ${num(r.gunCode + r.d / 10)} e ${num(r.gunCode + r.d / 5 + 1)}.</p><div class="row"><input type="text" id="cam" inputmode="decimal" value="${r.cam ? num(r.official + r.gunCode) : ''}" aria-label="Numero letto al traguardo"><button data-act="camtime">Salva</button></div><p id="cammsg" class="sec"></p></div>`;
+    let fly = null; if (r.curve && r.d >= 60) for (let f = 10; f <= r.d - 30; f += 5) { const x = lerp(r, 1, 0, f), y = lerp(r, 1, 0, f + 30); if (x && y && (!fly || y - x < fly[1])) fly = [f, y - x]; }
+    return `<button class="link" data-tab="hist">‹ Storico</button><div class="hero"><span class="sec">${r.d} m · ${when(r.date)}</span><b>${T && !toEnter(r) ? num(T) + ' s' : '–'}</b><span class="sec">${r.official ? (r.cam ? 'dalla fotocamera al traguardo' : 'tempo ufficiale') + (r.T ? ' (stima GPS: ' + num(r.T) + ' s)' : '') : toEnter(r) ? 'inserisci il numero letto al traguardo' : weak(r) ? 'non affidabile: GPS troppo debole' : '± ' + num(r.sd) + ' s'}</span>${!r.curve ? '' : weak(r) || (r.official && Math.abs(r.T / r.official - 1) > .05) ? '<br><span class="sec">Velocità, grafici e intertempi di questa corsa non sono attendibili.</span>' : ''}${r.demo ? `<br>Corsa simulata, tempo vero ${num(r.truth)} s` : ''}${r.falseStart ? '<br>⚑ Falsa partenza' : b && !toEnter(r) ? `<br>${T < timeOf(b) ? '★ Record: ' + num(timeOf(b) - T) + ' s meglio' : '+' + num(T - timeOf(b)) + ' s dal migliore'}` : ''}</div>${cam}${!r.curve ? '<div class="card">Il GPS non ha dato dati sufficienti: per questa corsa c\'è solo il tempo.</div>' : `
 <div class="tiles">${tile('Velocità massima', num(spd(r.vmax), 1), unit(), `a ${Math.round(r.vmaxAt)} m`)}${tile('Velocità media', num(spd(r.d / T), 1), unit())}${tile('Accelerazione massima', num(r.amax, 1), 'm/s²')}${tile('Reazione', r.reaction === null ? '–' : num(r.reaction, 2), 's', r.reaction === null ? 'non rilevata' : num(T - r.reaction) + ' s dal movimento')}${t30 ? tile('0–30 m', num(t30), 's') : ''}${fly ? tile('30 m lanciati', num(fly[1]), 's', `da ${fly[0]} a ${fly[0] + 30} m`) : ''}${r.steps ? tile('Passi', r.steps, '', `stimati, media ${num(r.d / r.steps)} m`) : ''}${tile('Calo finale', num(Math.max(0, (1 - r.vend / r.vmax) * 100), 1), '%')}</div>
 <div class="chips" style="grid-template-columns:1fr 1fr;margin-bottom:12px"><button class="chip" data-x="1" aria-pressed="${byDist}">Per distanza</button><button class="chip" data-x="0" aria-pressed="${!byDist}">Per tempo</button></div>
-${chart('Velocità', byDist ? 'm' : 's', unit(), ser(r, p => spd(p[2])), { cmp: b ? ser(b, p => spd(p[2])) : null })}${chart('Accelerazione', byDist ? 'm' : 's', 'm/s²', ser(r, p => p[3]))}${chart('Distanza nel tempo', 's', 'm', r.curve.map(p => [p[0], p[1]]))}${r.cad.length > 2 ? chart('Frequenza dei passi', 's', 'passi/s', r.cad, { zero: false, d: 2 }) : ''}
+${chart('Velocità', byDist ? 'm' : 's', unit(), ser(r, p => spd(p[2])), { cmp: b && b.curve ? ser(b, p => spd(p[2])) : null })}${chart('Accelerazione', byDist ? 'm' : 's', 'm/s²', ser(r, p => p[3]))}${chart('Distanza nel tempo', 's', 'm', r.curve.map(p => [p[0], p[1]]))}${r.cad.length > 2 ? chart('Frequenza dei passi', 's', 'passi/s', r.cad, { zero: false, d: 2 }) : ''}
 <div class="card"><h2>Intertempi</h2><table><tr><th>Tratto<th>Tempo<th>Totale<th>${unit()}</tr>${r.splits.map(([f, t, x, c]) => `<tr><td>${f}–${t} m<td>${num(x)}<td>${num(c)}<td>${num(spd((t - f) / x), 1)}</tr>`).join('')}</table></div>
-<div class="card"><h2>Qualità della misura</h2><div class="note" style="--c:var(--${r.hAcc && r.hAcc <= 8 ? 'good' : 'warn'})">${r.fixes} punti GPS, precisione ±${r.hAcc ? Math.round(r.hAcc) : '?'} m</div><div class="note" style="--c:var(--${r.motion ? 'good' : 'warn'})">${r.motion ? 'Sensori di movimento usati' : 'Solo GPS: sensori non utilizzabili'}</div></div>
-<div class="card">${r.demo ? '' : `<h2>Tempo ufficiale</h2><p class="sec">Da fotocellule o cronometro, dallo sparo: calibra le corse successive.</p><div class="row"><input type="text" id="off" inputmode="decimal" placeholder="es. 12,34" value="${r.official ? num(r.official) : ''}" aria-label="Tempo ufficiale in secondi"><button data-act="off">Salva</button></div><p id="offmsg" class="sec"></p>`}<h2 style="margin-top:12px">Note</h2><textarea id="notes" rows="2" aria-label="Note">${esc(r.notes || '')}</textarea><button class="link" data-act="csv">Esporta CSV</button><br><button class="link danger" data-act="del">Elimina corsa</button></div>`;
+<div class="card"><h2>Qualità della misura</h2><div class="note" style="--c:var(--${r.hAcc && r.hAcc <= 8 ? 'good' : 'warn'})">${r.fixes} punti GPS, precisione ±${r.hAcc ? Math.round(r.hAcc) : '?'} m</div><div class="note" style="--c:var(--${r.motion ? 'good' : 'warn'})">${r.motion ? 'Sensori di movimento usati' : 'Solo GPS: sensori non utilizzabili'}</div></div>`}
+<div class="card">${r.demo ? '' : `<h2>Tempo ufficiale</h2><p class="sec">Da fotocellule o cronometro, dallo sparo: calibra le corse successive.</p><div class="row"><input type="text" id="off" inputmode="decimal" placeholder="es. 12,34" value="${r.official ? num(r.official) : ''}" aria-label="Tempo ufficiale in secondi"><button data-act="off">Salva</button></div><p id="offmsg" class="sec"></p>`}<h2 style="margin-top:12px">Note</h2><textarea id="notes" rows="2" aria-label="Note">${esc(r.notes || '')}</textarea>${r.curve ? '<button class="link" data-act="csv">Esporta CSV</button><br>' : ''}<button class="link danger" data-act="del">Elimina corsa</button></div>`;
   },
   set: () => `<h1>Impostazioni</h1><div class="card"><h2>Partenza</h2>${stepper('min', `Attesa minima: ${pref.min} s`)}${stepper('max', `Attesa massima: ${pref.max} s`)}<label class="row">Comandi «Ai vostri posti, pronti»<input type="checkbox" data-bool="official" ${pref.official ? 'checked' : ''}></label><label class="row">Risultato a voce<input type="checkbox" data-bool="voice" ${pref.voice ? 'checked' : ''}></label><label class="row">Velocità in km/h<input type="checkbox" data-bool="kmh" ${pref.kmh ? 'checked' : ''}></label><button class="link" data-act="gun">Ascolta lo sparo</button></div>
 <div class="card"><h2>Evita i tocchi in tasca</h2><p>Lo schermo resta acceso mentre corri. Con l'<b>Accesso guidato</b> il telefono ignora i tocchi: Impostazioni iPhone › Accessibilità › Accesso guidato › attiva. Poi, in SprintLab, premi AVVIA, clicca tre volte il tasto laterale, in Opzioni spegni «Tocco» e avvia. Tre clic e il codice per uscire. Fallo durante il conto alla rovescia, con un timer lungo.</p></div>
@@ -233,6 +258,7 @@ function draw(id, xu, yu, a, o) {
 // ---------- azioni ----------
 async function share(name, text, type) { const f = new File([text], name, { type }); try { if (navigator.canShare?.({ files: [f] })) return await navigator.share({ files: [f] }); } catch { return; } const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); }
 const LIM = { reps: [1, 12, 1], rec: [.5, 20, .5], min: [1, 20, 1], max: [1, 20, 1] };
+function setOfficial(r, t) { const at = r.curve && lerp(r, 0, 1, t), kk = at && r.kUsed * r.d / at; r.official = t; if (kk > .9 && kk < 1.1 && !weak(r)) r.k = kk; else delete r.k; }
 let delArm = 0;
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || busy()) return; const D = b.dataset, r = runs.find(q => q.id === detail);
@@ -243,12 +269,19 @@ document.addEventListener('click', e => {
   switch (D.act) {
     case 'start': return void start();
     case 'gun': return void audio().then(() => fire(ctx.currentTime + .05));
+    case 'sync': return void flash();
+    case 'cam': return void ($('#camhow').hidden = !$('#camhow').hidden);
+    case 'camtime': {
+      const v = $('#cam').value.trim(), t = +v.replace(',', '.') - r.gunCode; if (!v) { delete r.official; delete r.cam; delete r.k; saveRuns(); return go('detail', r.id); }
+      if (!(t > r.d / 13 && t < r.d)) { $('#cammsg').textContent = 'Questo numero non corrisponde alla corsa: controlla di aver scelto la foto giusta.'; return; }
+      setOfficial(r, +t.toFixed(3)); r.cam = true; saveRuns(); return go('detail', r.id);
+    }
     case 'cd': { const v = Math.round(+$('#cd').value.replace(',', '.')); if (v >= 10 && v <= 400) { setPref('dist', v); go('run'); } return; }
     case 'demo': { const q = demo(); if (q) { runs.unshift(q); saveRuns(); go('detail', q.id); } return; }
     case 'off': {
       const v = $('#off').value.trim(), m = $('#offmsg'); if (!v) { delete r.official; delete r.k; saveRuns(); return go('detail', r.id); }
-      const t = +v.replace(',', '.'), at = lerp(r, 0, 1, t), kk = at && r.kUsed * r.d / at; if (!(kk > .9 && kk < 1.1)) { m.textContent = 'Tempo troppo diverso da quello misurato: controlla di averlo scritto bene.'; return; }
-      r.official = t; r.k = kk; saveRuns(); return go('detail', r.id);
+      const t = +v.replace(',', '.'), ok = t; if (!(t > r.d / 13 && t < r.d)) { m.textContent = 'Scrivi il tempo in secondi, per esempio 7,49.'; return; }
+      setOfficial(r, ok); delete r.cam; saveRuns(); return go('detail', r.id);
     }
     case 'csv': return void share(`sprint-${r.d}m.csv`, 'tempo_s;distanza_m;velocita_ms;accelerazione_ms2\n' + r.curve.map(p => p.join(';')).join('\n'), 'text/csv');
     case 'backup': return void share('sprintlab-corse.json', JSON.stringify(runs), 'application/json');
