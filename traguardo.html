@@ -17,6 +17,7 @@ button{border:0;border-radius:30px;background:#c6f135;color:#0b0b0b;font:800 20p
 </style>
 </head>
 <body>
+<p style="margin:0"><a href="./" style="color:#c6f135">‹ Torna a SprintLab</a></p>
 <h1>Telefono al traguardo</h1>
 <div id="intro">
 <ol><li>Metti il blocco automatico dello schermo su <b>Mai</b>.</li><li>Tocca il pulsante e consenti la fotocamera.</li><li>Appoggia il telefono <b>in orizzontale</b>, fermo, di lato alla pista a 3–4 m, con la riga verde sulla linea d'arrivo.</li></ol>
@@ -45,7 +46,7 @@ function frame(t) {
   frames.push(t); while (frames[0] < t - 2) frames.shift();
   if (++n % 10 === 0) {
     const m = Finish.matchFlash(S);
-    if (m && (!sync || Math.abs(m.offset - sync.offset) > .1)) { sync = { offset: m.offset, p: performance.now(), d: Date.now() }; S = []; $('list').innerHTML = ''; state('ok', 'Sincronizzato ✓ Ora punta la riga verde sull\'arrivo.'); }
+    if (m && (!sync || Math.abs(m.offset - sync.offset) > .1)) { sync = { offset: m.offset, p: performance.now(), d: Date.now() }; S = []; $('list').innerHTML = ''; state('ok', 'Lampi ricevuti ✓ Scrivi sull\'iPhone il codice ' + m.code); }
     const fps = (frames.length - 1) / 2; $('info').textContent = Math.round(fps) + ' immagini al secondo' + (fps < 24 && frames[0] < t - 1.8 ? ': poche, serve più luce' : '');
   }
   if (sync && n % 10 === 5) valid();

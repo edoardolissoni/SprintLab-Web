@@ -3,10 +3,16 @@ const Finish = (function () {
   'use strict';
   // Lampeggi: durate irregolari (ms) fra un cambio nero/bianco e il successivo, sempre sotto i 3 lampi al secondo.
   const GAPS = [300, 220, 420, 260, 360, 230, 310, 440, 240, 340, 210, 400, 280, 220, 380, 250, 430, 270, 330];
-  const SEQ = [0]; GAPS.forEach(function (g) { SEQ.push(SEQ[SEQ.length - 1] + g / 1000); });
+  // Ogni codice da 10 a 99 è un ordine diverso delle stesse durate: chi vede i lampi può leggere il codice.
+  function seq(code) {
+    const g = GAPS.slice(); let x = code * 7919 + 17;
+    for (let i = g.length - 1; i > 0; i--) { x = (x * 1103515245 + 12345) % 2147483648; const j = Math.floor(x / 65536) % (i + 1), k = g[i]; g[i] = g[j]; g[j] = k; }
+    const s = [0]; g.forEach(function (v) { s.push(s[s.length - 1] + v / 1000); }); return s;
+  }
+  const ALL = []; for (let c = 10; c < 100; c++) ALL.push({ code: c, s: seq(c) });
   const mean = function (a) { return a.reduce(function (x, y) { return x + y; }, 0) / a.length; };
 
-  // samples: [{t, y}] luminosità al centro. Ritorna {offset, sd}: istante, su questo orologio, del primo lampo.
+  // samples: [{t, y}] luminosità al centro. Ritorna {offset, sd, code}: istante, su questo orologio, del primo lampo e codice letto.
   function matchFlash(samples) {
     if (samples.length < 30) return null;
     let lo = 255, hi = 0; samples.forEach(function (s) { lo = Math.min(lo, s.y); hi = Math.max(hi, s.y); });
@@ -16,13 +22,13 @@ const Finish = (function () {
       const a = samples[i - 1], b = samples[i];
       if ((a.y < mid) !== (b.y < mid)) edges.push({ up: b.y > a.y, t: a.t + (b.t - a.t) * (mid - a.y) / (b.y - a.y) });
     }
-    for (let i = 0; i + SEQ.length <= edges.length; i++) {
-      if (!edges[i].up) continue;
-      const d = SEQ.map(function (s, k) { return edges[i + k].t - s; }), m = mean(d);
+    let best = null;
+    for (let i = 0; i + GAPS.length < edges.length; i++) if (edges[i].up) for (let c = 0; c < ALL.length; c++) {
+      const d = ALL[c].s.map(function (s, k) { return edges[i + k].t - s; }), m = mean(d);
       const sd = Math.sqrt(mean(d.map(function (x) { return (x - m) * (x - m); })));
-      if (sd < .03 && d.every(function (x) { return Math.abs(x - m) < .075; })) return { offset: m, sd: sd };
+      if (sd < .03 && d.every(function (x) { return Math.abs(x - m) < .075; }) && (!best || sd < best.sd)) best = { offset: m, sd: sd, code: ALL[c].code };
     }
-    return null;
+    return best;
   }
 
   // Riconosce un corpo che attraversa la linea centrale. push(t, luma) con luma W*H; ritorna {t, speed} al passaggio.
@@ -61,6 +67,6 @@ const Finish = (function () {
     const w = [];
     return function (media, now) { w.push([now, now - media]); while (w[0][0] < now - 3) w.shift(); let m = Infinity; for (let i = 0; i < w.length; i++) m = Math.min(m, w[i][1]); return media + m; };
   }
-  return { SEQ: SEQ, matchFlash: matchFlash, Tracker: Tracker, Clock: Clock };
+  return { seq: seq, matchFlash: matchFlash, Tracker: Tracker, Clock: Clock };
 })();
 if (typeof module !== 'undefined') module.exports = Finish;

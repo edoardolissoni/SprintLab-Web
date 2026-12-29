@@ -79,15 +79,28 @@ let sync = null; // istante (performance) del primo lampo
 let tick0 = [Date.now(), performance.now()];
 function awakeCheck() { const a = [Date.now(), performance.now()], jump = Math.abs((a[0] - tick0[0]) - (a[1] - tick0[1])); tick0 = a; if (sync !== null && jump > 40) { sync = null; if (tab === 'run' && !busy()) go('run'); } }
 setInterval(awakeCheck, 1000);
+function askCode(code, mine) { // solo il telefono che ha visto i lampi conosce il codice
+  return new Promise(done => {
+    const el = document.createElement('div'); el.id = 'ask'; el.style.cssText = 'position:fixed;inset:0;z-index:20;background:var(--page);padding:calc(env(safe-area-inset-top) + 24px) 24px 24px;overflow:auto';
+    el.innerHTML = '<h1>Che codice mostra l\'altro telefono?</h1><p class="sec">Se ha visto i lampi, mostra un codice di due cifre. Se non lo mostra, non è sincronizzato: riprova più vicino, con la luminosità al massimo.</p><div class="row" style="margin:16px 0"><input type="text" id="code" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="Codice di due cifre"><button class="acc" id="codeok">Conferma</button></div><p id="codemsg" style="color:#ff8483;min-height:24px"></p><button id="codere">Ripeti i lampi</button> <button class="link" id="codeno">Annulla</button>';
+    document.body.append(el); const end = r => { clearInterval(iv); el.remove(); done(r); }, iv = setInterval(() => mine !== token && end('no'), 200);
+    const test = () => { if ($('#code').value.trim() === String(code)) end('ok'); else $('#codemsg').textContent = 'Codice sbagliato: i telefoni non sono sincronizzati.'; };
+    $('#codeok').onclick = test; $('#code').onkeydown = e => { if (e.key === 'Enter') test(); }; $('#codere').onclick = () => end('again'); $('#codeno').onclick = () => end('no');
+  });
+}
 async function flash() {
   if (busy()) return; const mine = ++token; phase = 'sync'; sync = null; await keepAwake();
+  const code = 10 + Math.floor(Math.random() * 90), SEQ = Finish.seq(code); // il codice viaggia solo con i lampi
   const el = document.createElement('div'); el.style.cssText = 'position:fixed;inset:0;z-index:20;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;font-size:24px;padding:24px'; document.body.append(el);
   const raf = () => new Promise(r => requestAnimationFrame(r)); let ok = true;
   for (let n = 5; n > 0 && ok; n--) { el.textContent = 'Luminosità al massimo. Tieni questo schermo a 10–20 cm dalla fotocamera al traguardo, fermo. ' + n; await sleep(1000); ok = mine === token; }
   el.textContent = ''; if (ok) await sleep(700);
   const t0 = now() + .1, d = []; let k = 0;
-  while (ok && k < Finish.SEQ.length) { const t = await raf() / 1000; ok = mine === token; if (t >= t0 + Finish.SEQ[k]) { el.style.background = k % 2 ? '#000' : '#fff'; d.push(t - Finish.SEQ[k]); k++; } }
-  if (ok) await sleep(900); el.remove(); if (mine !== token) return;
+  while (ok && k < SEQ.length) { const t = await raf() / 1000; ok = mine === token; if (t >= t0 + SEQ[k]) { el.style.background = k % 2 ? '#000' : '#fff'; d.push(t - SEQ[k]); k++; } }
+  const p0 = performance.now() - Date.now(); if (ok) await sleep(900); el.remove(); if (mine !== token) return;
+  const answer = await askCode(code, mine); if (mine !== token) return;
+  phase = 'idle'; if (answer === 'again') return flash();
+  if (answer !== 'ok' || Math.abs(performance.now() - Date.now() - p0) > 40) return go('run');
   sync = d.reduce((a, b) => a + b) / d.length + .025; // + ritardo medio con cui lo schermo mostra il fotogramma
   tick0 = [Date.now(), performance.now()]; phase = 'idle'; go('run');
 }
@@ -207,7 +220,7 @@ function status() {
   el.innerHTML = `<div class="note" style="--c:var(--${c})">${esc(t)}</div>` + (!navigator.wakeLock ? '<div class="note" style="--c:var(--warn)">Questo iPhone non può tenere acceso lo schermo da solo: imposta Blocco automatico su Mai mentre corri.</div>' : '') + '<div class="note">Volume al massimo, niente cuffie Bluetooth.</div>';
 }
 const DIST = [20, 30, 40, 50, 60, 80, 100, 110, 120, 150, 200, 300, 400];
-const camCard = () => '<div class="card"><h2>Traguardo con fotocamera</h2>' + (sync !== null ? '<div class="note" style="--c:var(--good)">Sincronizzato. Tieni SprintLab aperta e lo schermo acceso fino alla corsa.</div>' : '<p class="sec">Il modo più preciso: un secondo telefono al traguardo vede quando passi. In pista non serve internet.</p>') + '<button class="link" data-act="sync">' + (sync !== null ? 'Sincronizza di nuovo' : 'Sincronizza') + '</button> &nbsp; <button class="link" data-act="cam">Come si fa</button><div id="camhow" hidden><p>1. Sull\'altro telefono apri <b>' + esc(location.host + location.pathname.replace(/index\.html$/, '')) + 'traguardo.html</b> quando hai internet, poi lascia la pagina aperta.<br>2. In pista accendi lì la fotocamera e sistemalo di lato all\'arrivo, a 3–4 m, in orizzontale.<br>3. Tocca Sincronizza e tieni l\'iPhone davanti alla sua fotocamera finché scrive «Sincronizzato».<br>4. Vai alla partenza e premi AVVIA.<br>5. Dopo la corsa copia qui il numero accanto alla tua foto.</p></div></div>';
+const camCard = () => '<div class="card"><h2>Traguardo con fotocamera</h2>' + (sync !== null ? '<div class="note" style="--c:var(--good)">Sincronizzato, codice confermato. Tieni SprintLab aperta e lo schermo acceso fino alla corsa.</div>' : '<p class="sec">Il modo più preciso: un secondo telefono al traguardo vede quando passi. In pista non serve internet.</p><div class="note" style="--c:var(--warn)">Non sincronizzato</div>') + '<p style="margin:12px 0 6px"><b>Sull\'altro telefono</b>, quello all\'arrivo:</p><button style="width:100%" data-act="finishpage">Usa questo telefono al traguardo</button><p style="margin:14px 0 6px"><b>Sul telefono con cui corri:</b></p><button style="width:100%" data-act="sync">' + (sync !== null ? 'Sincronizza di nuovo' : 'Sincronizza') + '</button><button class="link" data-act="cam">Come si fa</button><div id="camhow" hidden><p>1. Quando hai internet, apri <b>' + esc(location.host + location.pathname.replace(/index\.html$/, '')) + '</b> sull\'altro telefono e tocca «Usa questo telefono al traguardo». Lascia la pagina aperta.<br>2. In pista tocca lì «Accendi la fotocamera» e sistemalo di lato all\'arrivo, a 3–4 m, in orizzontale.<br>3. Su questo telefono tocca Sincronizza e tienilo davanti a quella fotocamera. L\'altro mostra un codice: scrivilo qui.<br>4. Vai alla partenza e premi AVVIA.<br>5. Dopo la corsa copia qui il numero accanto alla tua foto.</p></div></div>';
 const pages = {
   run: () => `<h1>SprintLab</h1><div class="card" id="status"></div>
 <div class="card"><h2>Distanza</h2><div class="chips">${DIST.map(d => `<button class="chip" data-dist="${d}" aria-pressed="${pref.dist === d}">${d} m</button>`).join('')}<button class="chip" data-dist="x" aria-pressed="${!DIST.includes(pref.dist)}">${DIST.includes(pref.dist) ? 'Altro' : pref.dist + ' m'}</button></div><div id="custom" class="row" hidden><input type="text" id="cd" inputmode="numeric" placeholder="Metri, da 10 a 400" aria-label="Distanza in metri"><button data-act="cd">OK</button></div></div>
@@ -270,6 +283,7 @@ document.addEventListener('click', e => {
     case 'start': return void start();
     case 'gun': return void audio().then(() => fire(ctx.currentTime + .05));
     case 'sync': return void flash();
+    case 'finishpage': return void (location.href = 'traguardo.html');
     case 'cam': return void ($('#camhow').hidden = !$('#camhow').hidden);
     case 'camtime': {
       const v = $('#cam').value.trim(), t = +v.replace(',', '.') - r.gunCode; if (!v) { delete r.official; delete r.cam; delete r.k; saveRuns(); return go('detail', r.id); }
