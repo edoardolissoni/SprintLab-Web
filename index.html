@@ -44,6 +44,18 @@ table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:ta
 #big{font-size:min(26vw,130px);font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}#big.word{font-size:min(15vw,80px)}
 #cap{font-size:19px;color:#cfcfcf;margin-top:12px;max-width:32ch}
 #hold{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 28px);left:24px;right:24px;height:64px;border-radius:16px;background:linear-gradient(90deg,var(--bad) var(--p,0%),#2a2a2a var(--p,0%));display:flex;align-items:center;justify-content:center;font-weight:600}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-bottom:12px;position:sticky;top:env(safe-area-inset-top);z-index:3;background:var(--page);padding:6px 0}.seg .chip{font-size:14px}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;color:var(--ink)}.badge::before{content:attr(data-i);display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--c);color:#0b0b0b;font-weight:800;font-size:12px}
+.met{padding:12px 0;border-top:1px solid var(--grid)}.met:first-of-type{border:0}.met .top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.met b{font-size:18px}
+.tip{border-left:3px solid var(--acc);padding:2px 0 2px 12px;margin:14px 0}.tip.soft{border-color:var(--sec)}.tip p{margin-top:4px}
+.bar{display:grid;grid-template-columns:9.5em 1fr 4em;gap:8px;align-items:center;font-size:14px;min-height:30px}.bar i{display:block;height:10px;border-radius:0 4px 4px 0;background:var(--s1)}.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.sl{padding:8px 0}.sl .top{display:flex;justify-content:space-between}.sl input{width:100%}select{background:var(--grid);border:0;border-radius:10px;padding:10px;min-height:44px}.read{margin-top:8px;font-size:14px}
+.lad td{padding:9px 6px}.lad tr.me td{background:var(--acc);color:#0b0b0b;font-weight:700}.lad tr.me td:first-child{border-radius:8px 0 0 8px}.lad tr.me td:last-child{border-radius:0 8px 8px 0}
+.cat{display:inline-block;margin:8px 0 4px;padding:5px 16px;border-radius:20px;background:var(--acc);color:#0b0b0b;font-weight:800;font-size:18px}.hero .cat{font-size:18px}
+.full{position:fixed;inset:0;z-index:20;background:#000;color:#fff;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 20px);text-align:center;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.full .clock{flex:1;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:min(21vw,130px);font-variant-numeric:tabular-nums;border-radius:20px;margin:14px 0}.full .clock.on{background:#fff;color:#000}.full button{width:100%;margin-top:10px;min-height:52px}
+.track{height:12px;border-radius:6px;background:#303030;overflow:hidden}.track i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left;transform:scaleX(0)}
+.mini{font-size:44px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums;color:var(--acc);margin:6px 0}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -53,6 +65,7 @@ table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:ta
 <div id="live" role="status"><div id="big"></div><div id="cap"></div><div id="hold" role="button" tabindex="0">Tieni premuto 1,5 s per fermare</div></div>
 <script src="core.js"></script>
 <script src="finish.js"></script>
+<script src="analysis.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
